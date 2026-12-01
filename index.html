@@ -523,6 +523,17 @@ th{background:#F8FAFC;color:#7B8798;text-transform:uppercase;font-size:10px;lett
     <div class="row"><input id="ct-nome" type="text" placeholder="Nome (ex.: Nubank)" /><select id="ct-tipo"><option>Conta-corrente</option><option>Poupança</option><option>Carteira digital</option><option>Dinheiro</option></select><input id="ct-inicial" type="number" step="0.01" placeholder="Saldo inicial" /><input id="ct-real" type="number" step="0.01" placeholder="Saldo real hoje" /><button class="btn btn-b" onclick="addConta()">+ Cadastrar</button></div>
   </div>
   <div class="card"><div class="stitle">Transferir entre contas</div><div class="row"><select id="tr-origem"></select><span>→</span><select id="tr-destino"></select><input id="tr-valor" type="number" step="0.01" placeholder="Valor (R$)" /><input id="tr-data" type="date" /><button class="btn btn-b" onclick="addTransferencia()">Transferir</button></div></div>
+  <div class="card form-card">
+    <div class="stitle">Importar extrato CSV</div>
+    <div class="row">
+      <label>Conta <select id="csv-conta" onchange="limparExtrato()"></select></label>
+      <label>Arquivo CSV <input id="csv-arquivo" type="file" accept=".csv,text/csv" onchange="lerExtrato(this.files[0])"></label>
+    </div>
+    <p>Use um CSV com colunas Data, Descrição e Valor. Valores negativos são despesas. Revise cada linha antes de confirmar.</p>
+    <p id="csv-status" role="status"></p>
+    <div id="csv-previa" style="overflow-x:auto"></div>
+    <button id="csv-confirmar" class="btn btn-b" hidden onclick="confirmarExtrato()">Confirmar importação</button>
+  </div>
   <div id="lista-contas"><div class="empty">Nenhuma conta cadastrada.</div></div>
   <div class="card"><div class="stitle">Evolução do patrimônio nos fechamentos</div><div id="patrimonio-historico"><div class="empty">Feche um mês para criar o primeiro histórico.</div></div></div>
 </div>
@@ -737,6 +748,7 @@ onAuthStateChanged(auth, async (user)=>{
     document.getElementById('app-content').style.display='block';
     initApp();
   } else {
+    limparExtrato();
     currentUser=null;
     document.getElementById('app-content').style.display='none';
     document.getElementById('login-screen').style.display='flex';
@@ -1183,7 +1195,7 @@ function updateRecCatSel(){const tipo=document.getElementById('rec-tipo').value,
 function updateAgCatSel(){const sel=document.getElementById('ag-cat'),prev=sel.value;sel.innerHTML=getCatNames('despesa').map(n=>`<option>${n}</option>`).join('');if([...sel.options].some(o=>o.value===prev))sel.value=prev;}
 function updateContaSel(){
   const sel=document.getElementById('l-conta'),prev=sel.value;sel.innerHTML='<option value="">Sem conta vinculada</option>'+contas.map(c=>`<option value="${c.id}">${c.nome}</option>`).join('');if([...sel.options].some(o=>o.value===prev))sel.value=prev;
-  ['tr-origem','tr-destino'].forEach(id=>{const e=document.getElementById(id);if(!e)return;const antigo=e.value;e.innerHTML=contas.length?contas.map(c=>`<option value="${c.id}">${c.nome}</option>`).join(''):'<option value="">Cadastre uma conta</option>';if([...e.options].some(o=>o.value===antigo))e.value=antigo;});
+  ['tr-origem','tr-destino','csv-conta'].forEach(id=>{const e=document.getElementById(id);if(!e)return;const antigo=e.value;e.innerHTML=contas.length?contas.map(c=>`<option value="${c.id}">${c.nome}</option>`).join(''):'<option value="">Cadastre uma conta</option>';if([...e.options].some(o=>o.value===antigo))e.value=antigo;});
 }
 function updateCCSel(){const sel=document.getElementById('db-cc');sel.innerHTML=cartoes.length?cartoes.map((c,i)=>`<option value="${i}">${c.nome}</option>`).join(''):'<option>Cadastre um cartão</option>';}
 
@@ -1649,9 +1661,170 @@ function addConta(){
   if(!nome)return alert('Informe o nome da conta.');contas.push({id:`ct_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,nome,tipo,inicial,real});
   ['ct-nome','ct-inicial','ct-real'].forEach(id=>document.getElementById(id).value='');saveData();renderContas();updateContaSel();toast('✓ Conta cadastrada.');
 }
+
+let previaExtrato=null, leituraExtrato=0, importandoExtrato=false;
+const normalizarExtrato=texto=>String(texto).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+function parseExtrato(texto){
+  texto=texto.replace(/^\uFEFF/,'').trim();
+  const primeiraLinha=texto.split(/\r?\n/,1)[0];
+  const separador=primeiraLinha.includes(';')?';':primeiraLinha.includes('\t')?'\t':',';
+  const linhas=[];
+  let linha=[], campo='', aspas=false;
+  for(let i=0;i<texto.length;i++){
+    const c=texto[i];
+    if(c==='"'){
+      if(aspas&&texto[i+1]==='"'){campo+='"';i++;}
+      else aspas=!aspas;
+    }else if(!aspas&&(c===separador||c==='\n'||c==='\r')){
+      linha.push(campo);campo='';
+      if(c!==separador){
+        if(c==='\r'&&texto[i+1]==='\n')i++;
+        if(linha.some(x=>x.trim()))linhas.push(linha);
+        linha=[];
+      }
+    }else campo+=c;
+  }
+  if(aspas)throw new Error('O CSV contém aspas sem fechamento.');
+  linha.push(campo);
+  if(linha.some(x=>x.trim()))linhas.push(linha);
+  const cabecalho=(linhas.shift()||[]).map(normalizarExtrato);
+  const dataCol=cabecalho.findIndex(c=>['data','date','data da transacao','data lancamento'].includes(c));
+  const descCol=cabecalho.findIndex(c=>['descricao','description','historico','lancamento','memo'].includes(c));
+  const valorCol=cabecalho.findIndex(c=>['valor','amount','valor (r$)'].includes(c));
+  const idCol=cabecalho.findIndex(c=>['identificador','id','fitid'].includes(c));
+  if([dataCol,descCol,valorCol].includes(-1))throw new Error('Confira se o CSV tem as colunas Data, Descrição e Valor.');
+  if(!linhas.length||linhas.length>1000)throw new Error('Selecione um CSV com de 1 a 1.000 movimentações.');
+  return linhas.map((colunas,i)=>{
+    let data=colunas[dataCol]?.trim()||'';
+    if(/^\d{2}\/\d{2}\/\d{4}$/.test(data))data=data.split('/').reverse().join('-');
+    const dia=new Date(data+'T00:00:00Z');
+    const bruto=(colunas[valorCol]||'').replace(/R\$|\s/g,'');
+    const moeda=bruto.includes(',')?bruto.replace(/\./g,'').replace(',','.'):bruto;
+    const centavos=Math.round(Number(moeda)*100);
+    const desc=cleanText(colunas[descCol]);
+    if(colunas.length!==cabecalho.length||!/^\d{4}-\d{2}-\d{2}$/.test(data)||!Number.isFinite(+dia)||dia.toISOString().slice(0,10)!==data||!desc||
+       !/^[+-]?\d+(?:\.\d{1,2})?$/.test(moeda)||!Number.isSafeInteger(centavos)||!centavos)
+      throw new Error('Confira a data, a descrição e o valor do registro '+(i+1)+'.');
+    return {data,desc,centavos,id:colunas[idCol]?.trim()||''};
+  });
+}
+function chaveExtrato(l,contaId){
+  return JSON.stringify([contaId,l.id||[l.data,l.centavos,normalizarExtrato(l.desc)]]);
+}
+function chavesImportadas(){
+  return new Set([
+    ...lancamentos.map(l=>l.chaveExtrato),
+    ...agendados.flatMap(a=>(a.pagamentos||[]).map(p=>p.chaveExtrato)),
+    ...lixeira.flatMap(x=>[x.dados.chaveExtrato,...(x.dados.pagamentos||[]).map(p=>p.chaveExtrato)])
+  ].filter(Boolean));
+}
+function limparExtrato(){
+  leituraExtrato++;
+  previaExtrato=null;
+  document.getElementById('csv-arquivo').value='';
+  document.getElementById('csv-status').textContent='';
+  document.getElementById('csv-previa').replaceChildren();
+  document.getElementById('csv-confirmar').hidden=true;
+}
+async function lerExtrato(arquivo){
+  limparExtrato();
+  if(!arquivo||importandoExtrato)return;
+  const contaId=document.getElementById('csv-conta').value;
+  const uid=currentUser?.uid, leitura=leituraExtrato;
+  const status=document.getElementById('csv-status');
+  try{
+    if(!uid||!contaId)throw new Error('Cadastre e selecione a conta do extrato.');
+    if(arquivo.size>1000000)throw new Error('Selecione um CSV de até 1 MB.');
+    const linhas=parseExtrato(await arquivo.text());
+    if(leitura!==leituraExtrato||uid!==currentUser?.uid)return;
+    previaExtrato={uid,contaId,linhas};
+    const chaves=chavesImportadas();
+    const tabela=document.createElement('table');
+    tabela.innerHTML='<thead><tr><th>Data</th><th>Descrição</th><th>Valor</th><th>Ação</th></tr></thead><tbody></tbody>';
+    for(const l of linhas){
+      l.chave=chaveExtrato(l,contaId);
+      const jaImportada=chaves.has(l.chave);
+      const possivelDuplicata=lancamentos.some(x=>x.contaId===contaId&&x.data===l.data&&
+        Math.round(x.valor*100)*(x.tipo==='receita'?1:-1)===l.centavos);
+      chaves.add(l.chave);
+      const tr=tabela.tBodies[0].insertRow();
+      for(const texto of [l.data.split('-').reverse().join('/'),l.desc,fmt(l.centavos/100)])tr.insertCell().textContent=texto;
+      const seletor=document.createElement('select');
+      seletor.setAttribute('aria-label','Ação para '+l.desc);
+      const fechado=mesFechado(l.data.slice(0,7));
+      seletor.add(new Option(jaImportada?'Ignorar — já importada ou repetida':fechado?'Ignorar — mês fechado':possivelDuplicata?'Ignorar — possível duplicidade':'Ignorar','ignorar'));
+      l.alvos=new Map();
+      if(!jaImportada&&!fechado){
+        seletor.add(new Option('Criar lançamento','novo'));
+        if(l.centavos<0)agendados.forEach((a,i)=>{
+          const restante=Math.round((a.valor-totalPagoAgendado(a))*100);
+          if(!mesFechado(a.venc.slice(0,7))&&restante>=-l.centavos){
+            l.alvos.set('ag:'+i,a);
+            seletor.add(new Option('Dar baixa: '+a.desc+' · '+a.venc+' · '+fmt(restante/100),'ag:'+i));
+          }
+        });
+      }
+      seletor.value='ignorar';
+      if(!jaImportada&&!fechado&&!possivelDuplicata&&l.alvos.size===0)seletor.value='novo';
+      l.seletor=seletor;
+      tr.insertCell().append(seletor);
+    }
+    document.getElementById('csv-previa').replaceChildren(tabela);
+    status.textContent=linhas.length+' movimentações para revisar. Novos lançamentos usam a categoria Outros.';
+    document.getElementById('csv-confirmar').hidden=false;
+  }catch(e){
+    if(leitura===leituraExtrato&&uid===currentUser?.uid)status.textContent=e.message;
+  }
+}
+async function confirmarExtrato(){
+  const previa=previaExtrato;
+  if(importandoExtrato||!previa||previa.uid!==currentUser?.uid)return;
+  const {contaId,linhas}=previa, status=document.getElementById('csv-status');
+  if(!contas.some(c=>c.id===contaId)){limparExtrato();return;}
+  const chaves=chavesImportadas(), novos=[], pagamentos=new Map();
+  try{
+    for(const l of linhas){
+      const acao=l.seletor.value;
+      if(acao==='ignorar')continue;
+      if(chaves.has(l.chave)||mesFechado(l.data.slice(0,7)))throw new Error('A prévia ficou desatualizada. Selecione o arquivo novamente.');
+      chaves.add(l.chave);
+      const valor=Math.abs(l.centavos)/100;
+      if(acao==='novo'){
+        novos.push({data:l.data,desc:l.desc,valor,tipo:l.centavos>0?'receita':'despesa',cat:'Outros',contaId,chaveExtrato:l.chave});
+        continue;
+      }
+      const a=l.alvos.get(acao), lote=pagamentos.get(a)||[];
+      if(!agendados.includes(a)||mesFechado(a.venc.slice(0,7))||l.centavos>=0||
+        Math.round((a.valor-totalPagoAgendado(a))*100)<-l.centavos+lote.reduce((s,p)=>s+Math.round(p.valor*100),0))
+        throw new Error('Confira o saldo restante e o mês das contas vinculadas.');
+      lote.push({valor,data:l.data,contaId,chaveExtrato:l.chave});
+      pagamentos.set(a,lote);
+    }
+  }catch(e){status.textContent=e.message;return;}
+  const baixas=[...pagamentos.values()].reduce((s,p)=>s+p.length,0);
+  if(!novos.length&&!baixas){status.textContent='Selecione pelo menos uma movimentação para importar.';return;}
+  importandoExtrato=true;
+  lancamentos.unshift(...novos);
+  lancamentos.sort((a,b)=>b.data.localeCompare(a.data));
+  for(const [a,lote] of pagamentos){
+    a.pagamentos=[...(a.pagamentos||[]),...lote];
+    a.status=Math.round(totalPagoAgendado(a)*100)>=Math.round(a.valor*100)?'paga':'parcial';
+    a.dataPagamento=a.pagamentos.map(p=>p.data).sort().at(-1);
+  }
+  limparExtrato();
+  status.textContent='Salvando importação…';
+  const ok=await saveData();
+  importandoExtrato=false;
+  if(previa.uid!==currentUser?.uid)return;
+  renderTudo();
+  status.textContent=ok?novos.length+' lançamentos criados e '+baixas+' pagamentos vinculados.':
+    'Importação aplicada nesta sessão. Use Sincronizar para tentar gravar novamente antes de fechar a página.';
+}
+
 function saldoCalculadoConta(id){
   let saldo=Number(contas.find(c=>c.id===id)?.inicial||0);const hoje=hojeLocal();
   lancamentos.filter(l=>l.contaId===id&&l.data<=hoje).forEach(l=>saldo+=l.tipo==='receita'?l.valor:-l.valor);
+  for(const a of agendados)for(const p of a.pagamentos||[])if(p.contaId===id&&p.data<=hoje)saldo-=p.valor;
   transferencias.filter(t=>t.data<=hoje).forEach(t=>{if(t.origem===id)saldo-=t.valor;if(t.destino===id)saldo+=t.valor;});return Math.round(saldo*100)/100;
 }
 function atualizarSaldoReal(i){const c=contas[i];if(!c)return;const valor=prompt('Saldo real atual (R$):',Number(c.real).toFixed(2).replace('.',','));if(valor===null)return;c.real=valorMonetarioEmCentavos(valor)/100;saveData();renderContas();}
@@ -1727,7 +1900,7 @@ async function importBackup(file){
 Object.assign(window,{
   loginGoogle,logout,loadDemo,clearAll,syncNow,
   showTab,showStab,abrirAcoesRapidas,abrirMais,fecharModal,irMenu,atalhoNovo,
-  salvarDataModal,fecharDataModal,
+  salvarDataModal,fecharDataModal,limparExtrato,lerExtrato,confirmarExtrato,
   mesAnterior,mesProximo,irParaMes,irHoje,
   addLanc,delLanc,editLanc,addRecorrente,toggleRecorrente,editRecorrente,delRecorrente,updateRecCatSel,
   addAgendado,pagarAgendado,reabrirAgendado,editAgendado,delAgendado,toggleAgendamentoFim,
