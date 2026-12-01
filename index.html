@@ -134,6 +134,7 @@ th{background:#F8FAFC;color:#7B8798;text-transform:uppercase;font-size:10px;lett
 #loading-screen{position:fixed;inset:0;background:#f5f5f5;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:999;gap:12px}
 .spinner{width:36px;height:36px;border:3px solid #e0e0e0;border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+.fuel-form label{display:grid;gap:5px;flex:1;min-width:140px}.fuel-form .fuel-full{display:flex;align-items:center;gap:8px;flex-basis:100%}.fuel-form .fuel-full input{flex:none;min-width:0;height:auto;accent-color:var(--primary)}.fuel-note{color:var(--muted);font-size:12px;margin:8px 0 12px}.fuel-table{overflow-x:auto}.fuel-table th,.fuel-table td{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -179,6 +180,7 @@ th{background:#F8FAFC;color:#7B8798;text-transform:uppercase;font-size:10px;lett
   <div class="side-group">Patrimônio</div>
   <button class="nav-link" data-tab="investimentos" onclick="showTab('investimentos')"><span class="nav-icon">◔</span>Investimentos</button>
   <button class="nav-link" data-tab="dividas" onclick="showTab('dividas')"><span class="nav-icon">!</span>Dívidas</button>
+  <button class="nav-link" data-tab="combustivel" onclick="showTab('combustivel')"><span class="nav-icon">◉</span>Combustível</button>
   <button class="nav-link" data-tab="contas" onclick="showTab('contas')"><span class="nav-icon">▤</span>Contas bancárias</button>
   <div style="flex:1"></div>
   <button class="nav-link" data-tab="exportar" onclick="showTab('exportar')"><span class="nav-icon">⇩</span>Exportar e backup</button>
@@ -218,6 +220,7 @@ th{background:#F8FAFC;color:#7B8798;text-transform:uppercase;font-size:10px;lett
   <div class="tab" onclick="showTab('metas')">⭐ Metas</div>
   <div class="tab" onclick="showTab('investimentos')">📉 Invest.</div>
   <div class="tab" onclick="showTab('dividas')">⚠️ Dívidas</div>
+  <div class="tab" onclick="showTab('combustivel')">Combustível</div>
   <div class="tab" onclick="showTab('contas')">🏦 Contas</div>
   <div class="tab" onclick="showTab('exportar')">⬇️ Exportar</div>
 </div>
@@ -538,6 +541,37 @@ th{background:#F8FAFC;color:#7B8798;text-transform:uppercase;font-size:10px;lett
   <div class="card"><div class="stitle">Evolução do patrimônio nos fechamentos</div><div id="patrimonio-historico"><div class="empty">Feche um mês para criar o primeiro histórico.</div></div></div>
 </div>
 
+<section id="combustivel" class="panel">
+  <div class="card form-card">
+    <h2 class="stitle" id="fuel-form-title">Registrar abastecimento</h2>
+    <form id="fuel-form" class="fuel-form" onsubmit="salvarAbastecimento(event)">
+      <div class="row">
+        <label>Data <input id="fuel-data" type="date" required></label>
+        <label>Hodômetro (km) <input id="fuel-km" type="number" min="0" step="1" required></label>
+        <label>Litros abastecidos <input id="fuel-litros" type="number" min="0.001" step="0.001" inputmode="decimal" required></label>
+        <label class="fuel-full"><input id="fuel-cheio" type="checkbox" checked> Enchi o tanque</label>
+      </div>
+      <button class="btn btn-b" type="submit">Salvar abastecimento</button>
+      <button class="btn" type="button" id="fuel-cancelar" onclick="limparAbastecimento()" hidden>Cancelar edição</button>
+    </form>
+    <p id="fuel-status" role="status"></p>
+  </div>
+  <div class="card fuel-form">
+    <h2 class="stitle">Consumo por período</h2>
+    <div class="row">
+      <label>De <input id="fuel-de" type="date" onchange="renderCombustivel()"></label>
+      <label>Até <input id="fuel-ate" type="date" onchange="renderCombustivel()"></label>
+    </div>
+    <p class="fuel-note">O filtro usa a data de encerramento de cada intervalo. A média é calculada entre dois tanques cheios e inclui os litros dos abastecimentos parciais no caminho.</p>
+    <div class="mgrid" id="fuel-totais"></div>
+    <div class="fuel-table" id="fuel-intervalos"></div>
+  </div>
+  <div class="card">
+    <h2 class="stitle">Histórico de abastecimentos</h2>
+    <div class="fuel-table" id="fuel-historico"></div>
+  </div>
+</section>
+
 <!-- EXPORTAR -->
 <div id="exportar" class="panel">
   <div class="card">
@@ -599,6 +633,7 @@ th{background:#F8FAFC;color:#7B8798;text-transform:uppercase;font-size:10px;lett
       <button class="action-item" onclick="irMenu('calendario')"><span>🗓</span>Calendário</button><button class="action-item" onclick="irMenu('previsao')"><span>🔮</span>Previsão</button>
       <button class="action-item" onclick="irMenu('objetivos')"><span>🚀</span>Objetivos</button><button class="action-item" onclick="irMenu('metas')"><span>⭐</span>Metas</button>
       <button class="action-item" onclick="irMenu('investimentos')"><span>📈</span>Investimentos</button><button class="action-item" onclick="irMenu('dividas')"><span>⚠️</span>Dívidas</button>
+      <button class="action-item" onclick="irMenu('combustivel')"><span>⛽</span>Combustível</button>
       <button class="action-item" onclick="irMenu('contas')"><span>🏦</span>Contas bancárias</button>
       <button class="action-item" onclick="irMenu('exportar')"><span>💾</span>Exportar e backup</button>
     </div>
@@ -665,7 +700,7 @@ async function logout(){
   await signOut(auth);
 }
 
-function dataPayload(){return{cats,lancamentos,recorrentes,agendados,metas,investimentos,dividas,cartoes,debitos,faturas,objetivos,contas,transferencias,fechamentos,lixeira,updatedAt:new Date().toISOString()};}
+function dataPayload(){return{cats,lancamentos,recorrentes,agendados,metas,investimentos,dividas,cartoes,debitos,faturas,objetivos,contas,transferencias,fechamentos,lixeira,abastecimentos,updatedAt:new Date().toISOString()};}
 function firebaseErrorMessage(e){const code=e?.code||'erro-desconhecido',map={'permission-denied':'Permissão negada pelas regras do Firestore.','unavailable':'Firebase temporariamente indisponível.','unauthenticated':'Sua sessão expirou. Entre novamente.','resource-exhausted':'Limite do Firebase atingido.','network-request-failed':'Falha de conexão com a internet.'};return`${map[code]||e?.message||'Não foi possível concluir a operação.'} (${code})`;}
 // Usado somente para migrar dados gravados pela versão anterior.
 function legacyLocalKey(){return currentUser?'akaccount_data_'+currentUser.uid:null;}
@@ -674,7 +709,7 @@ function clearLegacyLocal(){try{const key=legacyLocalKey();if(key)localStorage.r
 function applyData(d){
   cats=d.cats||CAT_DEFAULTS.map(c=>({...c}));lancamentos=d.lancamentos||[];recorrentes=d.recorrentes||[];agendados=d.agendados||[];metas=d.metas||[];
   investimentos=d.investimentos||[];dividas=d.dividas||[];cartoes=d.cartoes||[];
-  debitos=d.debitos||[];faturas=d.faturas||[];objetivos=d.objetivos||[];contas=d.contas||[];transferencias=d.transferencias||[];fechamentos=d.fechamentos||[];lixeira=d.lixeira||[];sanitizeCollections();
+  debitos=d.debitos||[];faturas=d.faturas||[];objetivos=d.objetivos||[];contas=d.contas||[];transferencias=d.transferencias||[];fechamentos=d.fechamentos||[];lixeira=d.lixeira||[];abastecimentos=Array.isArray(d.abastecimentos)?d.abastecimentos:[];sanitizeCollections();
 }
 function saveData(){
   if(!currentUser)return Promise.resolve(false);
@@ -749,6 +784,9 @@ onAuthStateChanged(auth, async (user)=>{
     initApp();
   } else {
     limparExtrato();
+    limparAbastecimento();
+    document.getElementById('fuel-de').value='';
+    document.getElementById('fuel-ate').value='';
     currentUser=null;
     document.getElementById('app-content').style.display='none';
     document.getElementById('login-screen').style.display='flex';
@@ -766,15 +804,15 @@ const CAT_DEFAULTS=[
   {nome:'Pets',tipo:'despesa',orc:0},{nome:'Assinaturas',tipo:'despesa',orc:0},{nome:'Presentes',tipo:'despesa',orc:0},
   {nome:'Investimentos',tipo:'despesa',orc:0},{nome:'Outros',tipo:'despesa',orc:0}
 ];
-let cats,lancamentos,recorrentes,agendados,metas,investimentos,dividas,cartoes,debitos,faturas,objetivos,contas,transferencias,fechamentos,lixeira;
+let cats,lancamentos,recorrentes,agendados,metas,investimentos,dividas,cartoes,debitos,faturas,objetivos,contas,transferencias,fechamentos,lixeira,abastecimentos;
 let chartEvolucao=null;
 const fmt=v=>'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 // Impede que textos digitados sejam interpretados como HTML ao renderizar as tabelas.
 const cleanText=v=>String(v??'').replace(/[<>\u0000-\u001F]/g,'').trim().slice(0,160);
-const tabNames=['resumo','lancamentos','orcamento','grafico','calendario','previsao','objetivos','cartoes','metas','investimentos','dividas','contas','exportar'];
-const PAGE_META={resumo:['Resumo financeiro','Acompanhe seu mês e tome decisões com mais clareza.'],lancamentos:['Lançamentos','Registre, agende e organize suas movimentações.'],orcamento:['Orçamento','Defina limites e acompanhe seus gastos por categoria.'],grafico:['Evolução financeira','Compare receitas, despesas e saldo ao longo do tempo.'],calendario:['Calendário financeiro','Visualize compromissos, faturas e recebimentos por data.'],previsao:['Previsão de saldo','Antecipe o resultado dos próximos seis meses.'],objetivos:['Objetivos','Planeje conquistas e acompanhe o prazo estimado.'],cartoes:['Cartões e faturas','Controle compras, parcelas, limites e pagamentos.'],metas:['Metas financeiras','Acompanhe quanto já guardou para cada plano.'],investimentos:['Investimentos','Consolide aplicações, vencimentos e rentabilidade.'],dividas:['Dívidas','Veja compromissos e parcelas ainda existentes.'],contas:['Contas bancárias','Concilie saldos e registre transferências.'],exportar:['Exportar e backup','Baixe seus dados e mantenha uma cópia de segurança.']};
+const tabNames=['resumo','lancamentos','orcamento','grafico','calendario','previsao','objetivos','cartoes','metas','investimentos','dividas','combustivel','contas','exportar'];
+const PAGE_META={resumo:['Resumo financeiro','Acompanhe seu mês e tome decisões com mais clareza.'],lancamentos:['Lançamentos','Registre, agende e organize suas movimentações.'],orcamento:['Orçamento','Defina limites e acompanhe seus gastos por categoria.'],grafico:['Evolução financeira','Compare receitas, despesas e saldo ao longo do tempo.'],calendario:['Calendário financeiro','Visualize compromissos, faturas e recebimentos por data.'],previsao:['Previsão de saldo','Antecipe o resultado dos próximos seis meses.'],objetivos:['Objetivos','Planeje conquistas e acompanhe o prazo estimado.'],cartoes:['Cartões e faturas','Controle compras, parcelas, limites e pagamentos.'],metas:['Metas financeiras','Acompanhe quanto já guardou para cada plano.'],investimentos:['Investimentos','Consolide aplicações, vencimentos e rentabilidade.'],dividas:['Dívidas','Veja compromissos e parcelas ainda existentes.'],combustivel:['Controle de combustível','Acompanhe a distância rodada e o consumo médio.'],contas:['Contas bancárias','Concilie saldos e registre transferências.'],exportar:['Exportar e backup','Baixe seus dados e mantenha uma cópia de segurança.']};
 function updatePageHeading(name){const meta=PAGE_META[name]||PAGE_META.resumo,ttl=document.getElementById('page-title'),desc=document.getElementById('page-description');if(ttl)ttl.textContent=meta[0];if(desc)desc.textContent=meta[1];}
-function initEmpty(){cats=CAT_DEFAULTS.map(c=>({...c}));lancamentos=[];recorrentes=[];agendados=[];metas=[];investimentos=[];dividas=[];cartoes=[];debitos=[];faturas=[];objetivos=[];contas=[];transferencias=[];fechamentos=[];lixeira=[];}
+function initEmpty(){cats=CAT_DEFAULTS.map(c=>({...c}));lancamentos=[];recorrentes=[];agendados=[];metas=[];investimentos=[];dividas=[];cartoes=[];debitos=[];faturas=[];objetivos=[];contas=[];transferencias=[];fechamentos=[];lixeira=[];abastecimentos=[];}
 function sanitizeCollections(){
   const fields=(arr,names)=>arr.forEach(item=>names.forEach(name=>{if(typeof item?.[name]==='string')item[name]=cleanText(item[name]);}));
   fields(cats,['nome']);fields(lancamentos,['desc','cat']);fields(recorrentes,['desc','cat']);fields(agendados,['desc','cat']);fields(metas,['nome']);
@@ -822,7 +860,7 @@ function loadDemo(){
   ];
   recorrentes=[];
   agendados=[];
-  contas=[];transferencias=[];fechamentos=[];lixeira=[];
+  contas=[];transferencias=[];fechamentos=[];lixeira=[];abastecimentos=[];
   faturas=[];
   metas=[{nome:'Reserva de emergência (6x)',total:45000,atual:18000},{nome:'Viagem Europa',total:12000,atual:4500},{nome:'Novo celular',total:3500,atual:1200}];
   const v=(mOff)=>{const dt=new Date(hoje);dt.setMonth(dt.getMonth()+mOff);return dt.toISOString().split('T')[0];};
@@ -908,7 +946,7 @@ function clearAll(){
   initEmpty();saveData();renderAll();updateResumo();
   alert('Dados apagados. Um backup foi baixado antes da exclusão.');
 }
-function renderAll(){renderLanc();renderRecorrentes();renderAgendados();renderLixeira();renderOrcCats();renderListaCats();renderListaCC();renderDebitosTab();renderFaturas();renderTodosDebitos();renderMetas();renderInvest();renderDiv();renderObjetivos();renderContas();renderCalendario();renderPrevisao();updateLancCatSel();updateCCSel();updateDbCatSel();updateRecCatSel();updateAgCatSel();updateContaSel();atualizarFechamentoUI();}
+function renderAll(){renderCombustivel();renderLanc();renderRecorrentes();renderAgendados();renderLixeira();renderOrcCats();renderListaCats();renderListaCC();renderDebitosTab();renderFaturas();renderTodosDebitos();renderMetas();renderInvest();renderDiv();renderObjetivos();renderContas();renderCalendario();renderPrevisao();updateLancCatSel();updateCCSel();updateDbCatSel();updateRecCatSel();updateAgCatSel();updateContaSel();atualizarFechamentoUI();}
 
 function showTab(name){
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
@@ -924,6 +962,7 @@ function showTab(name){
   if(name==='calendario')renderCalendario();
   if(name==='previsao')renderPrevisao();
   if(name==='contas')renderContas();
+  if(name==='combustivel')renderCombustivel();
   if(name==='cartoes'){updateCCSel();renderFaturas();renderDebitosTab();renderListaCC();}
   if(name==='lancamentos')updateLancCatSel();
   if(name==='investimentos')renderAlertasInvest();
@@ -1821,6 +1860,102 @@ async function confirmarExtrato(){
     'Importação aplicada nesta sessão. Use Sincronizar para tentar gravar novamente antes de fechar a página.';
 }
 
+
+let abastecimentoEmEdicao=null;
+const ordemAbastecimento=(a,b)=>a.data.localeCompare(b.data)||a.km-b.km;
+const numeroCombustivel=(valor,casas=2)=>valor.toLocaleString('pt-BR',{maximumFractionDigits:casas});
+const dataCombustivel=data=>data.split('-').reverse().join('/');
+function intervalosCombustivel(registros){
+  const intervalos=[];
+  let inicio=null, mililitros=0;
+  for(const a of [...registros].sort(ordemAbastecimento)){
+    if(inicio)mililitros+=Math.round(a.litros*1000);
+    if(!a.cheio)continue;
+    if(inicio&&a.km>inicio.km&&mililitros>0){
+      intervalos.push({inicio:inicio.data,fim:a.data,km:a.km-inicio.km,mililitros});
+    }
+    inicio=a;
+    mililitros=0;
+  }
+  return intervalos;
+}
+function limparAbastecimento(){
+  abastecimentoEmEdicao=null;
+  document.getElementById('fuel-form').reset();
+  document.getElementById('fuel-data').value=hojeLocal();
+  document.getElementById('fuel-form-title').textContent='Registrar abastecimento';
+  document.getElementById('fuel-cancelar').hidden=true;
+  document.getElementById('fuel-status').textContent='';
+}
+function editarAbastecimento(i){
+  const a=abastecimentos[i];if(!a)return;
+  abastecimentoEmEdicao=a;
+  document.getElementById('fuel-data').value=a.data;
+  document.getElementById('fuel-km').value=a.km;
+  document.getElementById('fuel-litros').value=a.litros;
+  document.getElementById('fuel-cheio').checked=a.cheio;
+  document.getElementById('fuel-form-title').textContent='Editar abastecimento';
+  document.getElementById('fuel-cancelar').hidden=false;
+  document.getElementById('fuel-data').focus();
+}
+async function salvarAbastecimento(event){
+  event.preventDefault();
+  const data=document.getElementById('fuel-data').value;
+  const km=document.getElementById('fuel-km').valueAsNumber;
+  const litros=document.getElementById('fuel-litros').valueAsNumber;
+  const cheio=document.getElementById('fuel-cheio').checked;
+  const status=document.getElementById('fuel-status');
+  if(!currentUser||!data||data>hojeLocal()||!Number.isSafeInteger(km)||km<0||!Number.isFinite(litros)||litros<=0){
+    status.textContent='Informe uma data até hoje, o hodômetro e a quantidade de litros.';return;
+  }
+  const antigo=abastecimentoEmEdicao;
+  if(antigo&&!abastecimentos.includes(antigo)){limparAbastecimento();return;}
+  const novo={data,km,litros,cheio};
+  const lista=[...abastecimentos.filter(a=>a!==antigo),novo].sort(ordemAbastecimento);
+  if(lista.some((a,i)=>i>0&&a.km<lista[i-1].km)){
+    status.textContent='Confira o hodômetro. A quilometragem deve aumentar ao longo das datas.';return;
+  }
+  if(lista.some((a,i)=>i>0&&a.km===lista[i-1].km&&a.data===lista[i-1].data)){
+    status.textContent='Já existe um abastecimento com esta data e este hodômetro. Edite o registro para corrigir os litros.';return;
+  }
+  abastecimentos=lista;
+  limparAbastecimento();
+  renderCombustivel();
+  await sincronizarAbastecimento('Abastecimento salvo.');
+}
+async function excluirAbastecimento(i){
+  const a=abastecimentos[i];
+  if(!a||!confirm('Excluir o abastecimento de '+dataCombustivel(a.data)+'?'))return;
+  abastecimentos=abastecimentos.filter(x=>x!==a);
+  if(abastecimentoEmEdicao===a)limparAbastecimento();
+  renderCombustivel();
+  await sincronizarAbastecimento('Abastecimento excluído.');
+}
+async function sincronizarAbastecimento(mensagem){
+  const status=document.getElementById('fuel-status'),uid=currentUser?.uid;
+  status.textContent='Salvando na nuvem…';
+  const ok=await saveData();
+  if(uid===currentUser?.uid)status.textContent=ok?mensagem:'Alteração nesta sessão. Use Sincronizar para gravar na nuvem.';
+}
+function renderCombustivel(){
+  const campoData=document.getElementById('fuel-data');
+  if(!campoData.value)campoData.value=hojeLocal();
+  const de=document.getElementById('fuel-de').value,ate=document.getElementById('fuel-ate').value;
+  const validos=intervalosCombustivel(abastecimentos).filter(x=>(!de||x.fim>=de)&&(!ate||x.fim<=ate));
+  const km=validos.reduce((s,x)=>s+x.km,0), litros=validos.reduce((s,x)=>s+x.mililitros,0)/1000;
+  const metricas=[['Distância nos intervalos',numeroCombustivel(km,0)+' km'],['Combustível consumido',numeroCombustivel(litros,3)+' L'],['Consumo médio',litros?numeroCombustivel(km/litros)+' km/L':'—']];
+  document.getElementById('fuel-totais').innerHTML=metricas.map(([nome,valor])=>'<div class="metric"><div class="mlabel">'+nome+'</div><div class="mval b">'+valor+'</div></div>').join('');
+  document.getElementById('fuel-intervalos').innerHTML=validos.length?
+    '<table><thead><tr><th>Início</th><th>Fim</th><th>Distância</th><th>Litros</th><th>Km/L</th></tr></thead><tbody>'+
+      validos.slice().reverse().map(x=>'<tr><td>'+escHtml(dataCombustivel(x.inicio))+'</td><td>'+escHtml(dataCombustivel(x.fim))+'</td><td>'+numeroCombustivel(x.km,0)+'</td><td>'+numeroCombustivel(x.mililitros/1000,3)+'</td><td>'+numeroCombustivel(x.km*1000/x.mililitros)+'</td></tr>').join('')+'</tbody></table>':
+    '<div class="empty">'+(de&&ate&&de>ate?'A data inicial deve vir antes da final.':'Nenhum intervalo completo neste período.')+'</div>';
+  const historico=abastecimentos.map((a,i)=>({a,i})).sort((x,y)=>ordemAbastecimento(y.a,x.a));
+  document.getElementById('fuel-historico').innerHTML=historico.length?
+    '<table><thead><tr><th>Data</th><th>Hodômetro</th><th>Litros</th><th>Tanque</th><th>Ações</th></tr></thead><tbody>'+
+      historico.map(({a,i})=>'<tr><td>'+escHtml(dataCombustivel(a.data))+'</td><td>'+numeroCombustivel(a.km,0)+' km</td><td>'+numeroCombustivel(a.litros,3)+' L</td><td>'+(a.cheio?'Cheio':'Parcial')+'</td><td><button class="btn" onclick="editarAbastecimento('+i+')">Editar</button> <button class="btn btn-r" onclick="excluirAbastecimento('+i+')">Excluir</button></td></tr>').join('')+'</tbody></table>':
+    '<div class="empty">Nenhum abastecimento registrado.</div>';
+}
+
 function saldoCalculadoConta(id){
   let saldo=Number(contas.find(c=>c.id===id)?.inicial||0);const hoje=hojeLocal();
   lancamentos.filter(l=>l.contaId===id&&l.data<=hoje).forEach(l=>saldo+=l.tipo==='receita'?l.valor:-l.valor);
@@ -1878,7 +2013,7 @@ function downloadFile(content,nome,type){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function exportBackup(nome){
-  const backup={app:'Akaccount',version:8,exportedAt:new Date().toISOString(),data:{cats,lancamentos,recorrentes,agendados,metas,investimentos,dividas,cartoes,debitos,faturas,objetivos,contas,transferencias,fechamentos,lixeira}};
+  const backup={app:'Akaccount',version:9,exportedAt:new Date().toISOString(),data:{cats,lancamentos,recorrentes,agendados,metas,investimentos,dividas,cartoes,debitos,faturas,objetivos,contas,transferencias,fechamentos,lixeira,abastecimentos}};
   const pad=new Date().toISOString().slice(0,10);
   downloadFile(JSON.stringify(backup,null,2),nome||`akaccount_backup_${pad}.json`,'application/json;charset=utf-8');
 }
@@ -1889,7 +2024,7 @@ async function importBackup(file){
     const names=['cats','lancamentos','metas','investimentos','dividas','cartoes','debitos','objetivos'];
     if(parsed?.app!=='Akaccount'||!d||!names.every(n=>Array.isArray(d[n])))throw new Error('Arquivo incompatível');
     if(!confirm('Restaurar este backup? Os dados atuais serão substituídos.'))return;
-    ({cats,lancamentos,metas,investimentos,dividas,cartoes,debitos,objetivos}=d);recorrentes=Array.isArray(d.recorrentes)?d.recorrentes:[];agendados=Array.isArray(d.agendados)?d.agendados:[];faturas=Array.isArray(d.faturas)?d.faturas:[];contas=Array.isArray(d.contas)?d.contas:[];transferencias=Array.isArray(d.transferencias)?d.transferencias:[];fechamentos=Array.isArray(d.fechamentos)?d.fechamentos:[];lixeira=Array.isArray(d.lixeira)?d.lixeira:[];
+    ({cats,lancamentos,metas,investimentos,dividas,cartoes,debitos,objetivos}=d);recorrentes=Array.isArray(d.recorrentes)?d.recorrentes:[];agendados=Array.isArray(d.agendados)?d.agendados:[];faturas=Array.isArray(d.faturas)?d.faturas:[];contas=Array.isArray(d.contas)?d.contas:[];transferencias=Array.isArray(d.transferencias)?d.transferencias:[];fechamentos=Array.isArray(d.fechamentos)?d.fechamentos:[];lixeira=Array.isArray(d.lixeira)?d.lixeira:[];abastecimentos=Array.isArray(d.abastecimentos)?d.abastecimentos:[];
     sanitizeCollections();await saveData();renderTudo();toast('✓ Backup restaurado com sucesso.');
   }catch(e){alert('Não foi possível importar: '+e.message);}
 }
@@ -1900,6 +2035,7 @@ async function importBackup(file){
 Object.assign(window,{
   loginGoogle,logout,loadDemo,clearAll,syncNow,
   showTab,showStab,abrirAcoesRapidas,abrirMais,fecharModal,irMenu,atalhoNovo,
+  salvarAbastecimento,editarAbastecimento,excluirAbastecimento,limparAbastecimento,renderCombustivel,
   salvarDataModal,fecharDataModal,limparExtrato,lerExtrato,confirmarExtrato,
   mesAnterior,mesProximo,irParaMes,irHoje,
   addLanc,delLanc,editLanc,addRecorrente,toggleRecorrente,editRecorrente,delRecorrente,updateRecCatSel,
